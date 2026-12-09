@@ -28,12 +28,13 @@ build_libxml2() {
     verify_sha256 "${SOURCES}/libxml2-${VERSION}.tar.xz" "${SHA256}"
     cd "$WORK" && tar xf "${SOURCES}/libxml2-${VERSION}.tar.xz"
 
+    # The shared cross flags find the staged libraries without a build-host RPATH.
     std_cross_build libxml2 "${source_directory}" "$staging_destination" \
         --disable-static \
         --without-python \
         --without-lzma \
-        --with-zlib="${SYSROOT}${PREFIX}" \
-        --with-iconv="${SYSROOT}${PREFIX}"
+        --with-zlib \
+        --with-iconv || return 1
 
     # Stage for downstream (librsvg, libcroco need libxml2)
     cp -rP "${staging_destination}${PREFIX}/lib"/libxml2.so* "${SYSROOT}${PREFIX}/lib/" 2>/dev/null || true
