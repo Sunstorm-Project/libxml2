@@ -1,53 +1,37 @@
-#!/bin/sh
-# libxml2/test.sh — runs on the Solaris 7 VM after pkgadd of SSTxml2.
-# Exit 0 = pass; non-zero = fail.
-
-set -e
-SST_PREFIX="${SST_PREFIX:-/opt/sst}"
-XMLLINT=${SST_PREFIX}/bin/xmllint
-LIB=${SST_PREFIX}/lib/libxml2.so
-
-[ -x "$XMLLINT" ] || { echo "FAIL: $XMLLINT not executable"; exit 1; }
-[ -f "$LIB"     ] || { echo "FAIL: $LIB not found"; exit 1; }
-file "$XMLLINT" | grep -qi sparc \
-    || { echo "FAIL: $XMLLINT is not SPARC ELF"; exit 1; }
-file "$LIB"     | grep -qi sparc \
-    || { echo "FAIL: $LIB is not SPARC ELF"; exit 1; }
-
-$XMLLINT --version 2>&1 | head -1
-
+#!/usr/xpg4/bin/sh
+# Exercise the installed package without loader overrides.
+set -eu
+unset LD_LIBRARY_PATH LD_PRELOAD
+prefix=${SST_PREFIX:-/opt/sst}
+xml="$prefix/bin/xmllint"
+catalog="$prefix/bin/xmlcatalog"
+for f in "$xml" "$catalog" "$prefix/lib/libxml2.so" "$prefix/lib/libxml2.so.2" "$prefix/lib/libxml2.so.16"; do
+    test -f "$f"
+    file "$f" | grep -i sparc >/dev/null
+done
+version=$("$xml" --version 2>&1)
+case "$version" in *"version 21504"*) ;; *) exit 1 ;; esac
+test "$("$prefix/bin/xml2-config" --version)" = 2.15.4
+ldd "$xml" | grep 'libxml2\.so\.16[[:space:]]' >/dev/null
 tmp=/tmp/sst-libxml2-test.$$
-trap 'rm -f "$tmp.xml" "$tmp.bad.xml"' EXIT
-
-# Valid XML — xmllint should parse without error.
-cat > "$tmp.xml" <<'XML'
+umask 077
+mkdir "$tmp"
+trap 'rm -f "$tmp/doc.xml" "$tmp/catalog.xml"; rmdir "$tmp"' 0
+cat > "$tmp/doc.xml" <<'XML'
 <?xml version="1.0"?>
-<root>
-  <item id="1">first</item>
-  <item id="2">second</item>
-  <item id="3">third</item>
-</root>
+<root><item>first</item><item>second</item><item>third</item></root>
 XML
-
-$XMLLINT --noout "$tmp.xml" \
-    || { echo "FAIL: xmllint rejected valid XML"; exit 1; }
-
-# XPath query: count item nodes.
-count=$($XMLLINT --xpath 'count(//item)' "$tmp.xml" 2>/dev/null)
-[ "$count" = "3" ] \
-    || { echo "FAIL: xpath count returned '$count' (expected 3)"; exit 1; }
-
-# Invalid XML — xmllint should reject with non-zero exit.
-cat > "$tmp.bad.xml" <<'XML'
-<?xml version="1.0"?>
-<root>
-  <item>unclosed
-</root>
+"$xml" --noout "$tmp/doc.xml"
+"$xml" --format - < "$tmp/doc.xml" >/dev/null
+test "$("$xml" --xpath 'count(//item)' "$tmp/doc.xml")" = 3
+# Reject parser crashes and loader errors as well as false success.
+echo '<bad>' | "$xml" --noout - 2>/dev/null && exit 1 || test $? = 4
+value=$(printf '<?xml version="1.0" encoding="ISO-8859-1"?><text>caf\351</text>' | "$xml" --xpath 'string(/text)' -)
+test "$value" = "$(printf 'caf\303\251')"
+cat > "$tmp/catalog.xml" <<XML
+<catalog xmlns="urn:oasis:names:tc:entity:xmlns:xml:catalog">
+  <system systemId="urn:sst:xmltest" uri="file://$tmp/doc.xml"/>
+</catalog>
 XML
-
-if $XMLLINT --noout "$tmp.bad.xml" 2>/dev/null; then
-    echo "FAIL: xmllint accepted invalid XML"
-    exit 1
-fi
-
-echo "PASS: libxml2 smoke test"
+test "$("$catalog" "$tmp/catalog.xml" urn:sst:xmltest)" = "file://$tmp/doc.xml"
+echo "PASS: libxml2 2.15.4, XML, XPath, encoding and catalog"
