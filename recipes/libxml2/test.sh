@@ -1,18 +1,25 @@
 #!/usr/xpg4/bin/sh
 # Exercise the installed package without loader overrides.
 set -eu
+LD_LIBRARY_PATH=
+LD_PRELOAD=
 unset LD_LIBRARY_PATH LD_PRELOAD
 prefix=${SST_PREFIX:-/opt/sst}
 xml="$prefix/bin/xmllint"
 catalog="$prefix/bin/xmlcatalog"
-for f in "$xml" "$catalog" "$prefix/lib/libxml2.so" "$prefix/lib/libxml2.so.2" "$prefix/lib/libxml2.so.16"; do
+# Check links with test and inspect the actual files. Solaris file may
+# describe the symbolic link instead of its ELF target.
+for name in libxml2.so libxml2.so.2 libxml2.so.16; do
+    test -f "$prefix/lib/$name"
+done
+for f in "$xml" "$catalog" "$prefix/lib/libxml2.so.2.9.14" "$prefix/lib/libxml2.so.16.1.4"; do
     test -f "$f"
-    file "$f" | grep -i sparc >/dev/null
+    file "$f" | /usr/xpg4/bin/grep -i sparc >/dev/null
 done
 version=$("$xml" --version 2>&1)
 case "$version" in *"version 21504"*) ;; *) exit 1 ;; esac
 test "$("$prefix/bin/xml2-config" --version)" = 2.15.4
-ldd "$xml" | grep 'libxml2\.so\.16[[:space:]]' >/dev/null
+ldd "$xml" | /usr/xpg4/bin/grep 'libxml2\.so\.16[[:space:]]' >/dev/null
 tmp=/tmp/sst-libxml2-test.$$
 umask 077
 mkdir "$tmp"
