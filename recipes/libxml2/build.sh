@@ -36,6 +36,12 @@ build_libxml2() {
         --with-zlib \
         --with-iconv || return 1
 
+    # Recent releases ship xml2-config.1 even with generated docs off.
+    if [ -f "$source_directory/doc/xml2-config.1" ]; then
+        install -Dm644 "$source_directory/doc/xml2-config.1" \
+            "$staging_destination$PREFIX/share/man/man1/xml2-config.1" || return 1
+    fi
+
     # Stage for downstream (librsvg, libcroco need libxml2)
     cp -rP "${staging_destination}${PREFIX}/lib"/libxml2.so* "${SYSROOT}${PREFIX}/lib/" 2>/dev/null || true
     cp -r  "${staging_destination}${PREFIX}/include"/* "${SYSROOT}${PREFIX}/include/" 2>/dev/null || true
@@ -45,3 +51,14 @@ build_libxml2() {
 
     pkg_staging "${PKG_CODE}" "${VERSION}" "${staging_destination}" "${PACKAGES_DIR}/libxml2"
 }
+
+# Run only in an isolated qualification sysroot. The new SONAME cannot
+# replace libxml2.so.2 until the legacy consumers are rebuilt.
+qualify_libxml2_2154() (
+    # Solaris libc has pthread stubs. Force the real thread library.
+    export ac_cv_search_pthread_create=-lpthread
+    VERSION=2.15.4
+    URL="https://download.gnome.org/sources/libxml2/2.15/libxml2-${VERSION}.tar.xz"
+    SHA256=98087fd181d9070724f3fbc65c7377db03038eb92bd882374daff44940138821
+    build_libxml2
+)
